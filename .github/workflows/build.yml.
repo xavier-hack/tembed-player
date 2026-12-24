@@ -1,0 +1,27 @@
+name: Build firmware
+on: [push, workflow_dispatch]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install platformio esptool==4.8.1
+      - run: pio run
+      - name: Make bin files
+        run: |
+          B=.pio/build/tembed-cc1101-plus
+          F=$HOME/.platformio/packages/framework-arduinoespressif32/tools/partitions
+          mkdir out
+          cp $B/firmware.bin out/player-launcher.bin
+          esptool.py --chip esp32s3 merge_bin -o out/player-full.bin \
+            --flash_mode keep --flash_freq keep --flash_size keep \
+            0x0 $B/bootloader.bin 0x8000 $B/partitions.bin \
+            0xe000 $F/boot_app0.bin 0x10000 $B/firmware.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tembed-player-bin
+          path: out/
