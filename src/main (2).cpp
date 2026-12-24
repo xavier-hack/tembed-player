@@ -8,6 +8,7 @@
 #include <Preferences.h>
 #include <Adafruit_NeoPixel.h>
 #include <esp_sleep.h>
+#include <dirent.h>
 #include <driver/gpio.h>
 #include <driver/rtc_io.h>
 #include <vector>
@@ -135,16 +136,50 @@ bool isAudio(String n) {
          n.endsWith(".m4a") || n.endsWith(".aac");
 }
 
+// ---------- loading screen ----------
+constexpr int MAX_TRACKS = 500;
+
+// Redraws only the parts that change, so it doesn't flicker or slow the scan much
+void drawLoading(const char *status, bool force = false) {
+  static uint32_t last = 0;
+  static int slide = 0;
+  if (!force && millis() - last < 100) return;
+  last = millis();
+
+  tft.setTextPadding(300);   // erases the previous, possibly longer, text
+  tft.setTextColor(C_MUTED, C_BG);
+  tft.drawCentreString(status, 160, 32, 2);
+  tft.setTextSize(3);
+  tft.setTextColor(C_TEXT, C_BG);
+  tft.drawCentreString(String((unsigned)tracks.size()), 160, 58, 2);
+  tft.setTextSize(1);
+  tft.setTextColor(C_MUTED, C_BG);
+  tft.drawCentreString(tracks.size() == 1 ? "song" : "songs", 160, 110, 2);
+  tft.setTextPadding(0);
+
+  // The total isn't known while scanning, so slide a block along the bar
+  slide = (slide + 16) % 256;
+  tft.fillRoundRect(8, 142, 304, 6, 3, C_CARD);
+  tft.fillRoundRect(8 + slide, 142, 48, 6, 3, C_LAVENDER);
+}
+
+// ---------- scanning ----------
+// Reads only the directory entries. File::openNextFile() also opens every file,
+// which is much slower on a card with lots of songs.
+// dir is relative to the card root ("" is the root itself).
 void scan(const String &dir, int depth) {
-  File d = SD.open(dir);
+  DIR *d = opendir(("/sd" + dir).c_str());   // SD.begin() mounts the card at /sd
   if (!d) return;
-  for (File f = d.openNextFile(); f && tracks.size() < 500; f = d.openNextFile()) {
-    String path = f.path();
-    String name = path.substring(path.lastIndexOf('/') + 1);
-    if (name.startsWith(".")) continue;
-    if (f.isDirectory()) { if (depth < 3) scan(path, depth + 1); }
+  struct dirent *entry;
+  while (tracks.size() < MAX_TRACKS && (entry = readdir(d)) != nullptr) {
+    if (entry->d_name[0] == '.') continue;
+    String name = entry->d_name;
+    String path = dir + "/" + name;
+    if (entry->d_type == DT_DIR) { if (depth < 3) scan(path, depth + 1); }
     else if (isAudio(name)) tracks.push_back(path);
+    drawLoading("Scanning SD card...");
   }
+  closedir(d);
 }
 
 // ---------- screen ----------
@@ -392,17 +427,25 @@ void setup() {
   digitalWrite(PIN_BL, HIGH);
   startupAnimation();
 
+  drawLoading("Scanning SD card...", true);
   if (!SD.begin(PIN_SD_CS, tft.getSPIinstance(), 20000000)) {
     message("No SD card found.", "Use FAT32 (32 GB or less), then press RST.");
     while (true) delay(1000);
   }
-  scan("/", 0);
+  tracks.reserve(MAX_TRACKS);
+  uint32_t scanStart = millis();
+  scan("", 0);
+  Serial.printf("Found %u songs in %lu ms\n", (unsigned)tracks.size(), (unsigned long)(millis() - scanStart));
   if (tracks.empty()) {
     message("No audio files found.", "Add MP3/WAV/FLAC/M4A/AAC, then press RST.");
     while (true) delay(1000);
   }
+  drawLoading("Sorting...", true);
   std::sort(tracks.begin(), tracks.end(),
             [](const String &a, const String &b) { return strcasecmp(a.c_str(), b.c_str()) < 0; });
+  drawLoading("Ready", true);
+  tft.fillRoundRect(8, 142, 304, 6, 3, C_LAVENDER);   // full bar
+  delay(700);   // long enough to read the final count
 
   pinMode(PIN_ENC_A, INPUT_PULLUP);
   pinMode(PIN_ENC_B, INPUT_PULLUP);
@@ -415,6 +458,7 @@ void setup() {
   audio.setPinout(PIN_BCLK, PIN_LRCLK, PIN_DOUT);
   audio.setVolume(volume);   // 0..21
 
+  tft.fillScreen(C_BG);
   drawHeader();
   drawList();
   drawProgress();
