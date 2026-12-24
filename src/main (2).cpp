@@ -21,7 +21,7 @@ constexpr int PIN_ENC_A = 4, PIN_ENC_B = 5, PIN_ENC_KEY = 0, PIN_SIDE_KEY = 6;
 constexpr int PIN_SD_CS = 13, PIN_TFT_CS_ = 41, PIN_CC1101_CS = 12, PIN_NRF_CS = 44;
 
 constexpr int STEPS_PER_CLICK = 2;   // change to 4 if one dial click is ignored
-constexpr int ROWS = 5;
+constexpr int ROWS = 4;
 constexpr int PIN_LEDS = 14, LED_COUNT = 8;
 constexpr int PIN_SDA = 8, PIN_SCL = 18;
 constexpr uint32_t SCREEN_TIMEOUT_MS = 30000;
@@ -68,7 +68,9 @@ Adafruit_NeoPixel leds(LED_COUNT, PIN_LEDS, NEO_GRB + NEO_KHZ800);
 
 int cursorPos = 0, playing = -1, volume = 10;
 bool paused = false;
-enum Mode { TRACKS, VOLUME, LEDS, THEME, POWER };   // what the dial does
+enum Mode { TRACKS, CONTROLS, VOLUME, LEDS, THEME, POWER, MODE_COUNT };   // what the dial does
+enum Control { BACK, PLAY_PAUSE, FORWARD };
+int control = PLAY_PAUSE;   // highlighted on-screen button
 int mode = TRACKS;
 bool ledsOn = true, screenOn = true;
 uint32_t lastInput = 0;
@@ -139,28 +141,18 @@ bool isAudio(String n) {
 // ---------- loading screen ----------
 constexpr int MAX_TRACKS = 500;
 
-// Redraws only the parts that change, so it doesn't flicker or slow the scan much
-void drawLoading(const char *status, bool force = false) {
+// Shows only the number of songs found so far
+void drawLoading(bool force = false) {
   static uint32_t last = 0;
-  static int slide = 0;
   if (!force && millis() - last < 100) return;
   last = millis();
 
-  tft.setTextPadding(300);   // erases the previous, possibly longer, text
-  tft.setTextColor(C_MUTED, C_BG);
-  tft.drawCentreString(status, 160, 32, 2);
+  tft.setTextPadding(300);
   tft.setTextSize(3);
   tft.setTextColor(C_TEXT, C_BG);
-  tft.drawCentreString(String((unsigned)tracks.size()), 160, 58, 2);
+  tft.drawCentreString(String((unsigned)tracks.size()), 160, 61, 2);   // font 2, tripled
   tft.setTextSize(1);
-  tft.setTextColor(C_MUTED, C_BG);
-  tft.drawCentreString(tracks.size() == 1 ? "song" : "songs", 160, 110, 2);
   tft.setTextPadding(0);
-
-  // The total isn't known while scanning, so slide a block along the bar
-  slide = (slide + 16) % 256;
-  tft.fillRoundRect(8, 142, 304, 6, 3, C_CARD);
-  tft.fillRoundRect(8 + slide, 142, 48, 6, 3, C_LAVENDER);
 }
 
 // ---------- scanning ----------
@@ -177,7 +169,7 @@ void scan(const String &dir, int depth) {
     String path = dir + "/" + name;
     if (entry->d_type == DT_DIR) { if (depth < 3) scan(path, depth + 1); }
     else if (isAudio(name)) tracks.push_back(path);
-    drawLoading("Scanning SD card...");
+    drawLoading();
   }
   closedir(d);
 }
@@ -202,15 +194,44 @@ void message(const char *a, const char *b) {
 void drawList() {
   int top = (cursorPos / ROWS) * ROWS;
   for (int r = 0; r < ROWS; r++) {
-    int i = top + r, y = 28 + r * 22;
+    int i = top + r, y = 27 + r * 22;
     bool sel = i == cursorPos;
     uint16_t bg = sel ? C_CARD : C_BG;
     tft.fillRect(0, y, 320, 22, C_BG);
     if (i >= (int)tracks.size()) continue;
-    if (sel) tft.fillRoundRect(6, y, 308, 21, 8, C_CARD);
+    if (sel) tft.fillRoundRect(6, y, 308, 21, 5, C_CARD);
     if (i == playing) tft.fillCircle(17, y + 10, 3, C_MINT);
     tft.setTextColor(i == playing ? C_MINT : sel ? C_TEXT : C_MUTED, bg);
     tft.drawString(title(i), 26, y + 3, 2);
+  }
+}
+
+// Back, play/pause and forward. The dial's choice turns the accent colour and gets a ring.
+void drawControls() {
+  const int m = 153;   // vertical middle of the row
+  tft.fillRect(0, 137, 320, 33, C_BG);
+  for (int b = BACK; b <= FORWARD; b++) {
+    bool sel = mode == CONTROLS && control == b;
+    int cx = 160 + (b - PLAY_PAUSE) * 70;
+    uint16_t fg = sel ? C_LAVENDER : C_TEXT;
+
+    if (b == PLAY_PAUSE) {
+      tft.fillCircle(cx, m, 14, fg);
+      if (sel) tft.drawCircle(cx, m, 16, fg);
+      if (playing >= 0 && !paused) {   // two rounded bars
+        tft.fillRoundRect(cx - 6, m - 8, 4, 17, 2, C_BG);
+        tft.fillRoundRect(cx + 3, m - 8, 4, 17, 2, C_BG);
+      } else {                         // outlined triangle
+        tft.fillTriangle(cx - 5, m - 9, cx - 5, m + 9, cx + 9, m, C_BG);
+        tft.fillTriangle(cx - 3, m - 5, cx - 3, m + 5, cx + 5, m, fg);
+      }
+      continue;
+    }
+
+    int dir = b == BACK ? -1 : 1;    // mirrors the icon
+    tft.fillTriangle(cx + dir * 8, m, cx - dir * 9, m - 11, cx - dir * 9, m + 11, fg);
+    tft.fillRoundRect(cx + dir * 9 - 2, m - 12, 5, 25, 2, fg);
+    if (sel) tft.drawRoundRect(cx - 18, m - 16, 37, 33, 8, fg);
   }
 }
 
@@ -222,7 +243,7 @@ void drawHeader() {
   tft.setTextColor(C_BG, pill);
   tft.drawCentreString(playing < 0 ? "stopped" : paused ? "paused" : "playing", 40, 5, 2);
 
-  String m = mode == TRACKS ? "tracks" : mode == VOLUME ? "volume"
+  String m = mode == TRACKS ? "tracks" : mode == CONTROLS ? "buttons" : mode == VOLUME ? "volume"
            : mode == LEDS ? (ledsOn ? "lights on" : "lights off")
            : mode == THEME ? THEMES[theme].name : "sleep";
   // Pad with spaces so a shorter label always paints over a longer one
@@ -238,20 +259,25 @@ void drawHeader() {
   tft.fillRect(274, 10, 2, 6, C_MUTED);
   if (battery > 0) tft.fillRect(252, 9, max(1, battery * 20 / 100), 8, battery <= 20 ? C_PEACH : C_MINT);
   tft.drawString(battery < 0 ? String("--") : String(battery) + "%", 281, 5, 2);
+
+  drawControls();   // every state change redraws the header, so the buttons stay in step
 }
 
 void drawProgress() {
   uint32_t cur = playing < 0 ? 0 : audio.getAudioCurrentTime();
   uint32_t len = playing < 0 ? 0 : audio.getAudioFileDuration();
-  int w = len ? (int)min<uint32_t>(304, cur * 304 / len) : 0;
-  tft.fillRoundRect(8, 142, 304, 6, 3, C_CARD);
-  if (w > 0) tft.fillRoundRect(8, 142, max(w, 6), 6, 3, C_LAVENDER);
-  char buf[32];
-  snprintf(buf, sizeof(buf), "%u:%02u / %u:%02u",
-           (unsigned)(cur / 60), (unsigned)(cur % 60), (unsigned)(len / 60), (unsigned)(len % 60));
-  tft.fillRect(0, 152, 320, 18, C_BG);
+  int w = len ? (int)min<uint32_t>(212, cur * 212 / len) : 0;
+  char now[16], total[16];
+  snprintf(now, sizeof(now), "%u:%02u", (unsigned)(cur / 60), (unsigned)(cur % 60));
+  snprintf(total, sizeof(total), "%u:%02u", (unsigned)(len / 60), (unsigned)(len % 60));
+
+  // elapsed time, bar, total time on one line
+  tft.fillRect(0, 118, 320, 18, C_BG);
   tft.setTextColor(C_MUTED, C_BG);
-  tft.drawString(buf, 8, 152, 2);
+  tft.drawString(now, 8, 119, 2);
+  tft.drawRightString(total, 312, 119, 2);
+  tft.fillRoundRect(54, 124, 212, 6, 3, C_CARD);
+  if (w > 0) tft.fillRoundRect(54, 124, max(w, 6), 6, 3, C_LAVENDER);
 }
 
 // ---------- screen timeout, LEDs, power ----------
@@ -427,7 +453,7 @@ void setup() {
   digitalWrite(PIN_BL, HIGH);
   startupAnimation();
 
-  drawLoading("Scanning SD card...", true);
+  drawLoading(true);
   if (!SD.begin(PIN_SD_CS, tft.getSPIinstance(), 20000000)) {
     message("No SD card found.", "Use FAT32 (32 GB or less), then press RST.");
     while (true) delay(1000);
@@ -440,11 +466,9 @@ void setup() {
     message("No audio files found.", "Add MP3/WAV/FLAC/M4A/AAC, then press RST.");
     while (true) delay(1000);
   }
-  drawLoading("Sorting...", true);
   std::sort(tracks.begin(), tracks.end(),
             [](const String &a, const String &b) { return strcasecmp(a.c_str(), b.c_str()) < 0; });
-  drawLoading("Ready", true);
-  tft.fillRoundRect(8, 142, 304, 6, 3, C_LAVENDER);   // full bar
+  drawLoading(true);   // final count
   delay(700);   // long enough to read the final count
 
   pinMode(PIN_ENC_A, INPUT_PULLUP);
@@ -479,6 +503,9 @@ void loop() {
       int n = tracks.size();
       cursorPos = ((cursorPos + c) % n + n) % n;
       drawList();
+    } else if (mode == CONTROLS) {
+      control = constrain(control + c, (int)BACK, (int)FORWARD);
+      drawControls();
     } else if (mode == VOLUME) {
       volume = constrain(volume + c, 0, 21);
       audio.setVolume(volume);
@@ -497,13 +524,15 @@ void loop() {
     else if (mode == POWER) powerOff();
     else if (mode == LEDS) { ledsOn = !ledsOn; drawHeader(); }
     else if (mode == THEME) changeTheme(1);
+    else if (mode == CONTROLS && control == BACK) play(playing < 0 ? cursorPos : playing - 1, -1);
+    else if (mode == CONTROLS && control == FORWARD) play(playing < 0 ? cursorPos : playing + 1);
     else if (playing < 0 || (mode == TRACKS && cursorPos != playing)) play(cursorPos);
     else { audio.pauseResume(); paused = !paused; drawHeader(); }
   }
 
   int sk = sideKey.poll();
   if (sk && !wake()) {
-    if (sk == 1) { mode = (mode + 1) % 5; drawHeader(); }
+    if (sk == 1) { mode = (mode + 1) % MODE_COUNT; drawHeader(); }
     else play(playing < 0 ? cursorPos : playing - 1, -1);
   }
 
