@@ -163,12 +163,14 @@ void drawHeader() {
   tft.drawCentreString(playing < 0 ? "stopped" : paused ? "paused" : "playing", 40, 5, 2);
 
   String m = mode == TRACKS ? "tracks" : mode == VOLUME ? "volume"
-           : mode == LEDS ? (ledsOn ? "lights on" : "lights off") : "press to sleep";
+           : mode == LEDS ? (ledsOn ? "lights on" : "lights off") : "sleep";
+  // Pad with spaces so a shorter label always paints over a longer one
+  while (tft.textWidth(m, 2) < 108) m += ' ';
   tft.setTextColor(C_LAVENDER, C_BG);
   tft.drawString(m, 84, 5, 2);
 
   tft.setTextColor(C_MUTED, C_BG);
-  tft.drawString("vol " + String(volume), 198, 5, 2);
+  tft.drawString("vol " + String(volume) + "   ", 198, 5, 2);
 
   // battery icon and percentage
   tft.drawRoundRect(250, 7, 24, 12, 3, C_MUTED);
@@ -336,6 +338,8 @@ void loop() {
 
   int c = dialClicks();
   if (c && !wake()) {
+    // Turning the dial backs out of sleep mode, then scrolls tracks as usual
+    if (mode == POWER) { mode = TRACKS; drawHeader(); }
     if (mode == TRACKS) {
       int n = tracks.size();
       cursorPos = ((cursorPos + c) % n + n) % n;
