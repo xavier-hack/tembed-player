@@ -5,6 +5,7 @@
 #include <TFT_eSPI.h>
 #include <Audio.h>
 #include <Wire.h>
+#include <Preferences.h>
 #include <Adafruit_NeoPixel.h>
 #include <esp_sleep.h>
 #include <driver/gpio.h>
@@ -30,10 +31,34 @@ constexpr float LED_SENSITIVITY = 0.85f;   // lower = fewer LEDs lit, higher = m
 constexpr uint16_t rgb(int r, int g, int b) {
   return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
 }
-constexpr uint16_t C_BG = rgb(32, 30, 44), C_CARD = rgb(52, 48, 70);
-constexpr uint16_t C_TEXT = rgb(236, 230, 242), C_MUTED = rgb(156, 148, 176);
-constexpr uint16_t C_LAVENDER = rgb(188, 170, 236), C_MINT = rgb(164, 222, 198);
-constexpr uint16_t C_PEACH = rgb(246, 184, 164);
+struct Theme {
+  const char *name;
+  uint16_t bg, card, text, muted, accent, good, warn;
+  uint16_t ledHue, ledStep;   // LED colours: first hue and change per LED
+  uint8_t ledSat;
+};
+const Theme THEMES[] = {
+  {"lavender", rgb(32,30,44),    rgb(52,48,70),    rgb(236,230,242), rgb(156,148,176),
+               rgb(188,170,236), rgb(164,222,198), rgb(246,184,164), 32768, 3600, 150},
+  {"ocean",    rgb(16,32,48),    rgb(30,54,76),    rgb(226,242,248), rgb(130,166,186),
+               rgb(120,196,232), rgb(140,224,208), rgb(244,190,140), 27000, 2400, 200},
+  {"rose",     rgb(48,28,36),    rgb(76,46,58),    rgb(250,232,236), rgb(190,150,162),
+               rgb(244,166,188), rgb(250,208,170), rgb(240,130,130), 56000, 1500, 170},
+  {"forest",   rgb(22,36,28),    rgb(40,60,48),    rgb(232,242,228), rgb(146,172,146),
+               rgb(166,214,140), rgb(214,224,140), rgb(236,170,120), 12000, 1700, 210},
+  {"cream",    rgb(248,240,226), rgb(234,220,200), rgb(70,56,60),    rgb(132,114,112),
+               rgb(188,106,128), rgb(70,132,106),  rgb(196,100,60),  2000,  1200, 180},
+};
+constexpr int THEME_COUNT = sizeof(THEMES) / sizeof(THEMES[0]);
+int theme = 0;
+uint16_t C_BG, C_CARD, C_TEXT, C_MUTED, C_LAVENDER, C_MINT, C_PEACH;
+Preferences prefs;
+
+void applyTheme() {
+  const Theme &t = THEMES[theme];
+  C_BG = t.bg; C_CARD = t.card; C_TEXT = t.text; C_MUTED = t.muted;
+  C_LAVENDER = t.accent; C_MINT = t.good; C_PEACH = t.warn;
+}
 
 TFT_eSPI tft;
 Audio audio;
@@ -42,7 +67,7 @@ Adafruit_NeoPixel leds(LED_COUNT, PIN_LEDS, NEO_GRB + NEO_KHZ800);
 
 int cursorPos = 0, playing = -1, volume = 10;
 bool paused = false;
-enum Mode { TRACKS, VOLUME, LEDS, POWER };   // what the dial does
+enum Mode { TRACKS, VOLUME, LEDS, THEME, POWER };   // what the dial does
 int mode = TRACKS;
 bool ledsOn = true, screenOn = true;
 uint32_t lastInput = 0;
@@ -163,7 +188,8 @@ void drawHeader() {
   tft.drawCentreString(playing < 0 ? "stopped" : paused ? "paused" : "playing", 40, 5, 2);
 
   String m = mode == TRACKS ? "tracks" : mode == VOLUME ? "volume"
-           : mode == LEDS ? (ledsOn ? "lights on" : "lights off") : "sleep";
+           : mode == LEDS ? (ledsOn ? "lights on" : "lights off")
+           : mode == THEME ? THEMES[theme].name : "sleep";
   // Pad with spaces so a shorter label always paints over a longer one
   while (tft.textWidth(m, 2) < 108) m += ' ';
   tft.setTextColor(C_LAVENDER, C_BG);
@@ -228,7 +254,8 @@ void updateLeds() {
   if (ledsOn && playing >= 0 && !paused) {
     int lit = (int)(level * LED_COUNT + 0.5f);
     for (int i = 0; i < lit && i < LED_COUNT; i++)
-      leds.setPixelColor(i, leds.ColorHSV(32768 + i * 3600, 150, 255));   // pastel aqua to pink
+      leds.setPixelColor(i, leds.ColorHSV(THEMES[theme].ledHue + i * THEMES[theme].ledStep,
+                                          THEMES[theme].ledSat, 255));
   }
   leds.show();
 }
@@ -252,6 +279,65 @@ void powerOff() {
   rtc_gpio_pulldown_dis((gpio_num_t)PIN_SIDE_KEY);
   esp_sleep_enable_ext0_wakeup((gpio_num_t)PIN_SIDE_KEY, 0);
   esp_deep_sleep_start();
+}
+
+// ---------- startup animation and theme changes ----------
+// "Audio Player" bouncing around like the DVD logo, changing colour at each wall
+void startupAnimation() {
+  const Theme &t = THEMES[theme];
+  const uint16_t colors[] = {C_LAVENDER, C_MINT, C_PEACH, C_TEXT};
+  constexpr int M = 6;   // margin around the text that erases the previous frame
+
+  tft.fillScreen(C_BG);
+  tft.setTextSize(2);
+  int w = tft.textWidth("Audio Player", 2) + 2 * M;
+  int h = 32 + 2 * M;
+  tft.setTextSize(1);
+
+  TFT_eSprite logo(&tft);
+  logo.createSprite(w, h);
+  logo.setTextSize(2);
+
+  int minX = -M, maxX = 320 - w + M, minY = -M, maxY = 170 - h + M;
+  int x = 20, y = 20, dx = 4, dy = 3, color = 0;
+  uint8_t glow = 255;
+
+  uint32_t start = millis();
+  while (millis() - start < 5000) {
+    x += dx;
+    y += dy;
+    bool hit = false;
+    if (x <= minX || x >= maxX) { x = constrain(x, minX, maxX); dx = -dx; hit = true; }
+    if (y <= minY || y >= maxY) { y = constrain(y, minY, maxY); dy = -dy; hit = true; }
+    if (hit) { color = (color + 1) % 4; glow = 255; }
+
+    logo.fillSprite(C_BG);
+    logo.setTextColor(colors[color], C_BG);
+    logo.drawString("Audio Player", M, M, 2);
+    logo.pushSprite(x, y);
+
+    // Lights flash on each bounce, then fade
+    for (int n = 0; n < LED_COUNT; n++)
+      leds.setPixelColor(n, leds.ColorHSV(t.ledHue + color * 9000, t.ledSat, glow));
+    leds.show();
+    glow = glow * 9 / 10;
+    delay(20);
+  }
+
+  logo.deleteSprite();
+  leds.clear();
+  leds.show();
+  tft.fillScreen(C_BG);
+}
+
+void changeTheme(int step) {
+  theme = ((theme + step) % THEME_COUNT + THEME_COUNT) % THEME_COUNT;
+  prefs.putInt("theme", theme);
+  applyTheme();
+  tft.fillScreen(C_BG);
+  drawHeader();
+  drawList();
+  drawProgress();
 }
 
 // ---------- playback ----------
@@ -295,11 +381,16 @@ void setup() {
   Wire.begin(PIN_SDA, PIN_SCL);
   battery = readBattery();
 
+  prefs.begin("player");
+  theme = constrain(prefs.getInt("theme", 0), 0, THEME_COUNT - 1);
+  applyTheme();
+
   tft.init();
   tft.setRotation(3);
   tft.fillScreen(C_BG);
   pinMode(PIN_BL, OUTPUT);
   digitalWrite(PIN_BL, HIGH);
+  startupAnimation();
 
   if (!SD.begin(PIN_SD_CS, tft.getSPIinstance(), 20000000)) {
     message("No SD card found.", "Use FAT32 (32 GB or less), then press RST.");
@@ -351,6 +442,8 @@ void loop() {
     } else if (mode == LEDS) {
       ledsOn = c > 0;   // right = on, left = off
       drawHeader();
+    } else if (mode == THEME) {
+      changeTheme(c);
     }
   }
 
@@ -359,13 +452,14 @@ void loop() {
     if (k == 2) play(playing < 0 ? cursorPos : playing + 1);
     else if (mode == POWER) powerOff();
     else if (mode == LEDS) { ledsOn = !ledsOn; drawHeader(); }
+    else if (mode == THEME) changeTheme(1);
     else if (playing < 0 || (mode == TRACKS && cursorPos != playing)) play(cursorPos);
     else { audio.pauseResume(); paused = !paused; drawHeader(); }
   }
 
   int sk = sideKey.poll();
   if (sk && !wake()) {
-    if (sk == 1) { mode = (mode + 1) % 4; drawHeader(); }
+    if (sk == 1) { mode = (mode + 1) % 5; drawHeader(); }
     else play(playing < 0 ? cursorPos : playing - 1, -1);
   }
 
