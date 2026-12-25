@@ -85,6 +85,14 @@ std::vector<String> tracks;
 Adafruit_NeoPixel leds(LED_COUNT, PIN_LEDS, NEO_GRB + NEO_KHZ800);
 
 int cursorPos = 0, playing = -1, volume = 10;
+
+// ---------- albums (one per folder) ----------
+struct Album { String name; int first, count; };   // a run of songs in the sorted list
+std::vector<Album> albums;
+bool inAlbums = true;          // showing the album list, not the songs
+int albumCursor = 0;
+int viewFirst = 0, viewCount = 0;     // album being browsed
+int queueFirst = 0, queueCount = 0;   // album being played
 bool paused = false;
 enum Mode { TRACKS, CONTROLS, VOLUME, BRIGHTNESS, LEDS, THEME, POWER, MODE_COUNT };   // what the dial does
 enum Control { BACK, PLAY_PAUSE, FORWARD };
@@ -211,15 +219,59 @@ void message(const char *a, const char *b) {
   tft.drawString(b, 18, 88, 2);
 }
 
-void drawList() {
-  int top = (cursorPos / ROWS) * ROWS;
+String folderOf(const String &path) {
+  return path.substring(0, path.lastIndexOf('/'));
+}
+
+// Songs must already be sorted by folder
+void buildAlbums() {
+  int n = tracks.size();
+  albums.push_back({"All songs", 0, n});
+  for (int i = 0, j = 0; i < n; i = j) {
+    String folder = folderOf(tracks[i]);
+    while (j < n && folderOf(tracks[j]) == folder) j++;
+    String name = folder.substring(folder.lastIndexOf('/') + 1);
+    if (name.length() == 0) name = "Loose songs";   // files not in any folder
+    if (name.length() > 28) name = name.substring(0, 26) + "..";
+    albums.push_back({name, i, j - i});
+  }
+}
+
+void drawAlbums() {
+  int top = (albumCursor / ROWS) * ROWS;
   for (int r = 0; r < ROWS; r++) {
-    int i = top + r, y = 27 + r * 22;
+    int a = top + r, y = 27 + r * 22;
+    bool sel = a == albumCursor;
+    uint16_t bg = sel ? C_CARD : C_BG;
+    tft.fillRect(0, y, 320, 22, C_BG);
+    if (a >= (int)albums.size()) continue;
+    if (sel) tft.fillRoundRect(6, y, 308, 21, 5, C_CARD);
+    bool on = playing >= 0 && albums[a].first == queueFirst && albums[a].count == queueCount;
+    if (on) tft.fillCircle(17, y + 10, 3, C_MINT);
+    tft.setTextColor(isRainbow() ? (sel ? C_TEXT : RAINBOW[a % 6])
+                                 : on ? C_MINT : sel ? C_TEXT : C_MUTED, bg);
+    tft.drawString(albums[a].name, 26, y + 3, 2);
+    tft.setTextColor(C_MUTED, bg);
+    tft.drawRightString(String(albums[a].count), 304, y + 3, 2);
+  }
+}
+
+void drawList() {
+  if (inAlbums) { drawAlbums(); return; }
+  int cur = cursorPos - viewFirst + 1;   // row 0 is "back"
+  int top = (cur / ROWS) * ROWS;
+  for (int r = 0; r < ROWS; r++) {
+    int i = viewFirst - 1 + top + r, y = 27 + r * 22;
     bool sel = i == cursorPos;
     uint16_t bg = sel ? C_CARD : C_BG;
     tft.fillRect(0, y, 320, 22, C_BG);
-    if (i >= (int)tracks.size()) continue;
+    if (i >= viewFirst + viewCount) continue;
     if (sel) tft.fillRoundRect(6, y, 308, 21, 5, C_CARD);
+    if (i < viewFirst) {
+      tft.setTextColor(sel ? C_TEXT : C_LAVENDER, bg);
+      tft.drawString("< back to albums", 26, y + 3, 2);
+      continue;
+    }
     if (i == playing) tft.fillCircle(17, y + 10, 3, C_MINT);
     tft.setTextColor(isRainbow() ? (sel ? C_TEXT : RAINBOW[i % 6])
                                  : i == playing ? C_MINT : sel ? C_TEXT : C_MUTED, bg);
@@ -279,7 +331,7 @@ void drawHeader() {
   tft.setTextColor(C_BG, pill);
   tft.drawCentreString(playing < 0 ? "stopped" : paused ? "paused" : "playing", 40, 5, 2);
 
-  String m = mode == TRACKS ? "tracks" : mode == CONTROLS ? "buttons" : mode == VOLUME ? "volume" : mode == BRIGHTNESS ? "brightness"
+  String m = mode == TRACKS ? (inAlbums ? "albums" : "tracks") : mode == CONTROLS ? "buttons" : mode == VOLUME ? "volume" : mode == BRIGHTNESS ? "brightness"
            : mode == LEDS ? (ledsOn ? "lights on" : "lights off")
            : mode == THEME ? THEMES[theme].name : "sleep";
   // Pad with spaces so a shorter label always paints over a longer one
@@ -452,19 +504,43 @@ void changeTheme(int step) {
 
 // ---------- playback ----------
 // Tries each file once, so unreadable files are skipped without looping forever
+// i is a song number; playback stays inside the album being played
 void play(int i, int step = 1) {
-  int n = tracks.size();
+  int n = queueCount;
   audio.stopSong();
   paused = false;
   playing = -1;
   for (int tries = 0; tries < n && playing < 0; tries++, i += step) {
-    i = (i % n + n) % n;
-    cursorPos = i;
+    i = queueFirst + ((i - queueFirst) % n + n) % n;
+    if (!inAlbums && i >= viewFirst && i < viewFirst + viewCount) cursorPos = i;
     if (audio.connecttoFS(SD, tracks[i].c_str())) playing = i;
     else Serial.println("Could not open " + tracks[i]);
   }
   drawHeader();
   drawList();
+}
+
+void openAlbum() {
+  viewFirst = albums[albumCursor].first;
+  viewCount = albums[albumCursor].count;
+  cursorPos = (playing >= viewFirst && playing < viewFirst + viewCount) ? playing : viewFirst;
+  inAlbums = false;
+  drawHeader();
+  drawList();
+}
+
+void showAlbums() {
+  inAlbums = true;
+  drawHeader();
+  drawList();
+}
+
+// Start playing whatever is highlighted
+void startHere() {
+  if (inAlbums) openAlbum();
+  queueFirst = viewFirst;
+  queueCount = viewCount;
+  play(max(cursorPos, viewFirst));
 }
 
 void setup() {
@@ -516,7 +592,13 @@ void setup() {
     while (true) delay(1000);
   }
   std::sort(tracks.begin(), tracks.end(),
-            [](const String &a, const String &b) { return strcasecmp(a.c_str(), b.c_str()) < 0; });
+            [](const String &a, const String &b) {
+              // by folder first, so each album's songs stay together
+              int f = strcasecmp(folderOf(a).c_str(), folderOf(b).c_str());
+              return f != 0 ? f < 0 : strcasecmp(a.c_str(), b.c_str()) < 0;
+            });
+  buildAlbums();
+  viewCount = queueCount = tracks.size();
   drawLoading(true);   // final count
   delay(700);   // long enough to read the final count
 
@@ -549,8 +631,14 @@ void loop() {
     // Turning the dial backs out of sleep mode, then scrolls tracks as usual
     if (mode == POWER) { mode = TRACKS; drawHeader(); }
     if (mode == TRACKS) {
-      int n = tracks.size();
-      cursorPos = ((cursorPos + c) % n + n) % n;
+      if (inAlbums) {
+        int n = albums.size();
+        albumCursor = ((albumCursor + c) % n + n) % n;
+      } else {
+        int n = viewCount + 1;   // songs plus the back row
+        int row = ((cursorPos - viewFirst + 1 + c) % n + n) % n;
+        cursorPos = viewFirst - 1 + row;
+      }
       drawList();
     } else if (mode == CONTROLS) {
       control = constrain(control + c, (int)BACK, (int)FORWARD);
@@ -575,21 +663,24 @@ void loop() {
 
   int k = dialKey.poll();
   if (k && !wake()) {
-    if (k == 2) play(playing < 0 ? cursorPos : playing + 1);
+    if (k == 2) { if (playing < 0) startHere(); else play(playing + 1); }
     else if (mode == POWER) powerOff();
     else if (sliderShown) { sliderShown = false; drawControls(); }   // click closes the slider
     else if (mode == LEDS) { ledsOn = !ledsOn; drawHeader(); }
     else if (mode == THEME) changeTheme(1);
-    else if (mode == CONTROLS && control == BACK) play(playing < 0 ? cursorPos : playing - 1, -1);
-    else if (mode == CONTROLS && control == FORWARD) play(playing < 0 ? cursorPos : playing + 1);
-    else if (playing < 0 || (mode == TRACKS && cursorPos != playing)) play(cursorPos);
+    else if (mode == CONTROLS && control == BACK) { if (playing < 0) startHere(); else play(playing - 1, -1); }
+    else if (mode == CONTROLS && control == FORWARD) { if (playing < 0) startHere(); else play(playing + 1); }
+    else if (mode == TRACKS && inAlbums) openAlbum();
+    else if (mode == TRACKS && cursorPos < viewFirst) showAlbums();
+    else if (playing < 0 || (mode == TRACKS && cursorPos != playing)) startHere();
     else { audio.pauseResume(); paused = !paused; drawHeader(); }
   }
 
   int sk = sideKey.poll();
   if (sk && !wake()) {
     if (sk == 1) { mode = (mode + 1) % MODE_COUNT; sliderShown = false; drawHeader(); }
-    else play(playing < 0 ? cursorPos : playing - 1, -1);
+    else if (playing < 0) startHere();
+    else play(playing - 1, -1);
   }
 
   // Track finished: go to the next one
