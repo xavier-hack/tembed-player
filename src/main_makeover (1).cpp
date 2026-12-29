@@ -39,7 +39,12 @@ struct Theme {
   uint16_t bg, card, text, muted, accent, good, warn;
   uint16_t ledHue, ledStep;   // LED colours: first hue and change per LED
   uint8_t ledSat;
+  uint8_t scene, button, marker;   // extra traits; themes that leave these out stay plain
 };
+enum Scene { SC_PLAIN, SC_AERO, SC_BUBBLES, SC_BRUSHED, SC_SPARKLES, SC_SUNSET_GRID, SC_CODE_RAIN, SC_CIRCUIT,
+             SC_HEARTS, SC_SLANTS, SC_SCANLINES, SC_FIZZ, SC_SNOW, SC_POLKA, SC_FADE_2016 };
+enum ButtonStyle { BTN_PILL, BTN_BUBBLE, BTN_SQUARE, BTN_OUTLINE, BTN_GLOSSY };
+enum Marker { MK_DOT, MK_STAR, MK_HEART, MK_BLOCK, MK_DIAMOND, MK_NOTE };
 const Theme THEMES[] = {
   {"lavender", rgb(32,30,44),    rgb(52,48,70),    rgb(236,230,242), rgb(156,148,176),
                rgb(188,170,236), rgb(164,222,198), rgb(246,184,164), 32768, 3600, 150},
@@ -66,6 +71,42 @@ const Theme THEMES[] = {
                rgb(240,190,50),  rgb(180,220,110), rgb(240,130,60),  7000,  500,  240},
   {"mono",     rgb(0,0,0),       rgb(40,40,40),    rgb(255,255,255), rgb(140,140,140),
                rgb(220,220,220), rgb(255,255,255), rgb(180,180,180), 0,     0,    0},
+  // ---- Y2K / 2000s ----
+  {"bubblegum", rgb(255,208,232), rgb(255,240,248), rgb(96,20,72), rgb(150,70,120),
+               rgb(214,24,132), rgb(0,128,150), rgb(196,70,20), 58000, 900, 230, SC_BUBBLES, BTN_BUBBLE, MK_HEART},
+  {"cyber chrome", rgb(196,204,216), rgb(236,240,248), rgb(20,28,52), rgb(78,88,112),
+               rgb(40,70,200), rgb(0,116,104), rgb(180,50,110), 36000, 1600, 110, SC_BRUSHED, BTN_GLOSSY, MK_DIAMOND},
+  {"frutiger aero", rgb(190,232,255), rgb(236,250,255), rgb(6,44,82), rgb(30,80,112),
+               rgb(0,104,196), rgb(34,124,30), rgb(184,88,0), 25000, 2000, 220, SC_AERO, BTN_BUBBLE, MK_DOT},
+  {"lime soda", rgb(16,24,8), rgb(36,54,14), rgb(236,255,200), rgb(150,184,100),
+               rgb(170,255,0), rgb(0,240,180), rgb(255,150,0), 16000, 900, 255, SC_FIZZ, BTN_BUBBLE, MK_DOT},
+  {"vaporwave", rgb(34,16,66), rgb(66,34,108), rgb(255,232,252), rgb(176,148,214),
+               rgb(255,108,214), rgb(90,240,240), rgb(255,200,120), 33000, 4200, 200, SC_SUNSET_GRID, BTN_OUTLINE, MK_DIAMOND},
+  {"matrix code", rgb(0,8,0), rgb(0,36,10), rgb(180,255,180), rgb(70,160,80),
+               rgb(0,255,70), rgb(140,255,120), rgb(210,255,0), 21845, 0, 255, SC_CODE_RAIN, BTN_SQUARE, MK_BLOCK},
+  {"tech blue", rgb(4,10,34), rgb(14,30,78), rgb(214,236,255), rgb(110,150,200),
+               rgb(30,170,255), rgb(110,255,230), rgb(255,120,190), 38000, 1400, 255, SC_CIRCUIT, BTN_OUTLINE, MK_BLOCK},
+  {"hot pink", rgb(28,0,20), rgb(66,6,48), rgb(255,228,244), rgb(200,120,170),
+               rgb(255,20,147), rgb(0,230,220), rgb(255,190,40), 59000, 700, 255, SC_HEARTS, BTN_GLOSSY, MK_HEART},
+  {"tangerine", rgb(255,150,40), rgb(255,214,160), rgb(56,24,0), rgb(104,52,0),
+               rgb(255,246,230), rgb(0,82,88), rgb(130,0,60), 4000, 700, 255, SC_SLANTS, BTN_GLOSSY, MK_STAR},
+  {"pocket lcd", rgb(155,188,15), rgb(139,172,15), rgb(15,56,15), rgb(40,80,30),
+               rgb(15,56,15), rgb(15,56,15), rgb(90,50,20), 14000, 500, 255, SC_SCANLINES, BTN_SQUARE, MK_BLOCK},
+  {"butterfly", rgb(214,196,255), rgb(238,230,255), rgb(52,28,100), rgb(102,78,150),
+               rgb(128,52,200), rgb(0,116,130), rgb(190,40,110), 46000, 2600, 180, SC_SPARKLES, BTN_PILL, MK_STAR},
+  // ---- more ----
+  {"cherry", rgb(38,4,12), rgb(78,14,28), rgb(255,230,232), rgb(196,134,142),
+               rgb(255,70,96), rgb(255,176,190), rgb(255,190,80), 63000, 400, 255, SC_POLKA, BTN_GLOSSY, MK_HEART},
+  {"ice", rgb(232,244,250), rgb(208,228,240), rgb(22,40,60), rgb(82,108,130),
+               rgb(30,110,170), rgb(0,122,110), rgb(176,78,40), 33000, 1500, 120, SC_SNOW, BTN_OUTLINE, MK_DIAMOND},
+  {"coffee", rgb(36,24,18), rgb(62,44,32), rgb(244,230,210), rgb(174,150,128),
+               rgb(214,164,112), rgb(176,196,140), rgb(230,128,90), 4500, 450, 210, SC_POLKA, BTN_PILL, MK_NOTE},
+  {"galaxy", rgb(8,6,24), rgb(28,22,62), rgb(236,232,255), rgb(140,134,184),
+               rgb(150,120,255), rgb(100,220,255), rgb(255,150,190), 42000, 2400, 230, SC_SPARKLES, BTN_BUBBLE, MK_STAR},
+  {"peach", rgb(255,228,214), rgb(255,242,234), rgb(90,42,34), rgb(140,88,76),
+               rgb(196,72,60), rgb(44,124,96), rgb(170,96,0), 2500, 900, 180, SC_POLKA, BTN_BUBBLE, MK_HEART},
+  {"2016", rgb(247,202,201), rgb(255,240,240), rgb(40,44,84), rgb(72,74,116),
+               rgb(150,56,110), rgb(52,82,140), rgb(176,76,60), 62000, 2400, 130, SC_FADE_2016, BTN_GLOSSY, MK_HEART},
 };
 constexpr int THEME_COUNT = sizeof(THEMES) / sizeof(THEMES[0]);
 int theme = 0;
@@ -194,6 +235,149 @@ int drawWrapped(String s, int x, int y, int maxW) {
   return y;
 }
 
+// ---------- theme scenery ----------
+const Theme &look() { return THEMES[theme]; }
+uint16_t mix(uint8_t amount, uint16_t a, uint16_t b) { return tft.alphaBlend(amount, a, b); }
+
+void heart(int x, int y, int r, uint16_t c) {
+  tft.fillCircle(x - r / 2, y, r / 2 + 1, c);
+  tft.fillCircle(x + r / 2, y, r / 2 + 1, c);
+  tft.fillTriangle(x - r - 1, y + 1, x + r + 1, y + 1, x, y + r + 2, c);
+}
+
+void sparkle(int x, int y, int r, uint16_t c) {
+  tft.drawFastHLine(x - r, y, 2 * r + 1, c);
+  tft.drawFastVLine(x, y - r, 2 * r + 1, c);
+  tft.fillRect(x - 1, y - 1, 3, 3, c);
+}
+
+// Paints the theme's background inside one rectangle of the screen
+void backdrop(int x, int y, int w, int h) {
+  int W = tft.width(), H = tft.height();
+  int scene = look().scene;
+  tft.setViewport(x, y, w, h, false);   // clip, but keep screen coordinates
+
+  if (scene == SC_AERO || scene == SC_SUNSET_GRID || scene == SC_FADE_2016) {
+    uint16_t end = scene == SC_AERO ? rgb(240,252,255) : scene == SC_FADE_2016 ? rgb(146,168,209) : rgb(90,30,110);
+    for (int line = y; line < y + h; line++)
+      tft.drawFastHLine(x, line, w, mix(line * 255 / H, end, C_BG));
+  } else {
+    tft.fillRect(x, y, w, h, C_BG);
+  }
+
+  uint16_t faint = mix(45, C_LAVENDER, C_BG);
+  uint16_t soft = mix(90, C_LAVENDER, C_BG);
+  switch (scene) {
+    case SC_AERO:
+      tft.fillCircle(W / 4, H + 190, 225, rgb(150,214,90));       // rolling hills
+      tft.fillCircle(W * 4 / 5, H + 150, 180, rgb(112,192,70));
+      // fall through to add bubbles
+    case SC_BUBBLES:
+    case SC_FIZZ:
+      for (int i = 0; i < 14; i++) {
+        int bx = (i * 71 + 23) % W, by = (i * 113 + 41) % H, r = 4 + (i * 7) % (scene == SC_FIZZ ? 6 : 13);
+        uint16_t ring = scene == SC_AERO ? rgb(255,255,255) : soft;
+        tft.drawCircle(bx, by, r, ring);
+        tft.fillCircle(bx - r / 3, by - r / 3, r / 5 + 1, ring);
+      }
+      break;
+    case SC_BRUSHED:
+      for (int line = 0; line < H; line += 3)
+        tft.drawFastHLine(0, line, W, mix(line % 9 ? 60 : 140, TFT_WHITE, C_BG));
+      break;
+    case SC_SPARKLES:
+    case SC_SNOW:
+      for (int i = 0; i < 30; i++) {
+        int sx = (i * 73 + 29) % W, sy = (i * 47 + 11) % H;
+        uint16_t c = scene == SC_SNOW ? TFT_WHITE : soft;
+        if (i % 4 == 0) sparkle(sx, sy, 4, c); else tft.fillCircle(sx, sy, 1 + i % 2, c);
+      }
+      break;
+    case SC_SUNSET_GRID: {
+      int horizon = H * 2 / 3;
+      tft.fillCircle(W / 2, horizon, 38, mix(100, C_LAVENDER, C_BG));
+      tft.fillRect(0, horizon, W, H - horizon, C_BG);
+      for (int line = horizon, gap = 4; line < H; line += gap, gap += 3) tft.drawFastHLine(0, line, W, soft);
+      for (int k = -6; k <= 6; k++) tft.drawLine(W / 2 + k * 12, horizon, W / 2 + k * 48, H, soft);
+      break;
+    }
+    case SC_CODE_RAIN:
+      for (int col = 4; col < W; col += 13) {
+        int head = (col * 37) % H;
+        for (int k = 0; k < 7; k++)
+          tft.fillRect(col, (head + H - k * 9) % H, 3, 5, mix(110 - k * 15, C_LAVENDER, C_BG));
+      }
+      break;
+    case SC_CIRCUIT:
+      for (int gx = 0; gx < W; gx += 24) tft.drawFastVLine(gx, 0, H, faint);
+      for (int gy = 0; gy < H; gy += 24) tft.drawFastHLine(0, gy, W, faint);
+      for (int i = 0; i < 12; i++) tft.fillCircle(24 * ((i * 5) % (W / 24 + 1)), 24 * ((i * 7) % (H / 24 + 1)), 2, soft);
+      break;
+    case SC_HEARTS:
+      for (int i = 0; i < 16; i++) heart((i * 71 + 17) % W, (i * 97 + 35) % H, 4 + i % 4, faint);
+      break;
+    case SC_SLANTS:
+      for (int k = -H; k < W; k += 28)
+        for (int t = 0; t < 9; t++) tft.drawLine(k + t, H, k + t + H, 0, mix(50, TFT_WHITE, C_BG));
+      break;
+    case SC_SCANLINES:
+      for (int line = 0; line < H; line += 3) tft.drawFastHLine(0, line, W, mix(30, C_TEXT, C_BG));
+      break;
+    case SC_POLKA:
+      for (int row = 0; row * 20 < H; row++)
+        for (int px = (row % 2) * 12; px < W; px += 24) tft.fillCircle(px, row * 20 + 6, 3, faint);
+      break;
+    case SC_FADE_2016:
+      for (int i = 0; i < 12; i++) heart((i * 83 + 21) % W, (i * 101 + 30) % H, 4 + i % 3, mix(120, TFT_WHITE, C_BG));
+      break;
+  }
+  tft.resetViewport();
+}
+
+void clearScreen() { backdrop(0, 0, tft.width(), tft.height()); }
+
+// A rounded, square, shiny or outlined box, depending on the theme
+void panel(int x, int y, int w, int h, int r, uint16_t c) {
+  int style = look().button;
+  if (style == BTN_SQUARE) {
+    tft.fillRect(x, y, w, h, c);
+    return;
+  }
+  tft.fillRoundRect(x, y, w, h, r, c);
+  if (style == BTN_BUBBLE || style == BTN_GLOSSY)
+    tft.fillRoundRect(x + 4, y + 2, w - 8, h / 3, h / 6, mix(110, TFT_WHITE, c));   // shine
+  if (style == BTN_OUTLINE) tft.drawRoundRect(x, y, w, h, r, C_LAVENDER);
+}
+
+void bubble(int x, int y, int r, uint16_t c) {
+  tft.fillCircle(x, y, r, c);
+  tft.fillCircle(x, y - r / 3, r * 3 / 5, mix(70, TFT_WHITE, c));
+  tft.drawCircle(x, y, r, mix(170, TFT_WHITE, c));
+  tft.fillCircle(x - r * 2 / 5, y - r / 2, r / 5, TFT_WHITE);
+}
+
+// Shows which song or album is playing
+void playingMark(int x, int y, uint16_t c) {
+  switch (look().marker) {
+    case MK_STAR:
+      tft.fillTriangle(x, y - 6, x - 5, y + 3, x + 5, y + 3, c);
+      tft.fillTriangle(x, y + 6, x - 5, y - 3, x + 5, y - 3, c);
+      break;
+    case MK_HEART:   heart(x, y - 2, 4, c); break;
+    case MK_BLOCK:   tft.fillRect(x - 4, y - 4, 8, 8, c); break;
+    case MK_DIAMOND:
+      tft.fillTriangle(x - 5, y, x + 5, y, x, y - 6, c);
+      tft.fillTriangle(x - 5, y, x + 5, y, x, y + 6, c);
+      break;
+    case MK_NOTE:
+      tft.fillCircle(x - 2, y + 3, 3, c);
+      tft.fillRect(x, y - 6, 2, 9, c);
+      tft.fillRect(x, y - 6, 5, 2, c);
+      break;
+    default:      tft.fillCircle(x, y, 3, c);
+  }
+}
+
 // ---------- loading screen ----------
 constexpr int MAX_TRACKS = 500;
 
@@ -272,16 +456,15 @@ void drawAlbums() {
   for (int r = 0; r < n; r++) {
     int a = top + r, y = listTop() + r * ROW_H;
     bool sel = a == albumCursor;
-    uint16_t bg = sel ? C_CARD : C_BG;
-    tft.fillRect(0, y, w, ROW_H, C_BG);
+    backdrop(0, y, w, ROW_H);
     if (a >= (int)albums.size()) continue;
-    if (sel) tft.fillRoundRect(6, y, w - 12, 21, 5, C_CARD);
+    if (sel) panel(6, y, w - 12, 21, 5, C_CARD);
     bool on = playing >= 0 && albums[a].first == queueFirst && albums[a].count == queueCount;
-    if (on) tft.fillCircle(17, y + 10, 3, C_MINT);
+    if (on) playingMark(17, y + 10, C_MINT);
     tft.setTextColor(isRainbow() ? (sel ? C_TEXT : RAINBOW[a % 6])
-                                 : on ? C_MINT : sel ? C_TEXT : C_MUTED, bg);
+                                 : on ? C_MINT : sel ? C_TEXT : C_MUTED);
     tft.drawString(fit(albums[a].name, w - 72), 26, y + 3, 2);
-    tft.setTextColor(C_MUTED, bg);
+    tft.setTextColor(C_MUTED);
     tft.drawRightString(String(albums[a].count), w - 16, y + 3, 2);
   }
 }
@@ -294,18 +477,17 @@ void drawList() {
   for (int r = 0; r < n; r++) {
     int i = viewFirst - 1 + top + r, y = listTop() + r * ROW_H;
     bool sel = i == cursorPos;
-    uint16_t bg = sel ? C_CARD : C_BG;
-    tft.fillRect(0, y, w, ROW_H, C_BG);
+    backdrop(0, y, w, ROW_H);
     if (i >= viewFirst + viewCount) continue;
-    if (sel) tft.fillRoundRect(6, y, w - 12, 21, 5, C_CARD);
+    if (sel) panel(6, y, w - 12, 21, 5, C_CARD);
     if (i < viewFirst) {
-      tft.setTextColor(sel ? C_TEXT : C_LAVENDER, bg);
+      tft.setTextColor(sel ? C_TEXT : C_LAVENDER);
       tft.drawString("< back to albums", 26, y + 3, 2);
       continue;
     }
-    if (i == playing) tft.fillCircle(17, y + 10, 3, C_MINT);
+    if (i == playing) playingMark(17, y + 10, C_MINT);
     tft.setTextColor(isRainbow() ? (sel ? C_TEXT : RAINBOW[i % 6])
-                                 : i == playing ? C_MINT : sel ? C_TEXT : C_MUTED, bg);
+                                 : i == playing ? C_MINT : sel ? C_TEXT : C_MUTED);
     tft.drawString(fit(title(i), w - 36), 26, y + 3, 2);
   }
 }
@@ -314,7 +496,7 @@ void drawList() {
 void drawSlider() {
   int w = tft.width(), h = tft.height();
   int track = w - 98;
-  tft.fillRect(0, h - 33, w, 33, C_BG);
+  backdrop(0, h - 33, w, 33);
   tft.fillRoundRect(6, h - 31, w - 12, 30, 15, C_CARD);
   int x = 24 + (brightness - 1) * track / 9;   // knob position
   tft.fillRoundRect(24, h - 19, track, 6, 3, C_BG);
@@ -328,7 +510,7 @@ void drawSlider() {
 void drawControls() {
   if (sliderShown) { drawSlider(); return; }
   const int m = tft.height() - 16;   // vertical middle of the row
-  tft.fillRect(0, tft.height() - 33, tft.width(), 33, C_BG);
+  backdrop(0, tft.height() - 33, tft.width(), 33);
   for (int b = BACK; b <= FORWARD; b++) {
     bool sel = mode == CONTROLS && control == b;
     int w = b == PLAY_PAUSE ? (vertical ? 62 : 84) : (vertical ? 46 : 64);
@@ -339,7 +521,12 @@ void drawControls() {
       pill = sel ? C_TEXT : RAINBOW[b == BACK ? 0 : b == PLAY_PAUSE ? 3 : 4];
       fg = C_BG;
     }
-    tft.fillRoundRect(cx - w / 2, m - 15, w, 30, 15, pill);
+    if (look().button == BTN_BUBBLE) {
+      bubble(cx, m, b == PLAY_PAUSE ? 16 : 15, sel ? C_LAVENDER : mix(110, C_LAVENDER, C_CARD));
+      if (!sel) fg = C_TEXT;
+    } else {
+      panel(cx - w / 2, m - 15, w, 30, 15, pill);
+    }
 
     if (b == BACK) {             // double arrow
       tft.fillTriangle(cx - 11, m, cx, m - 8, cx, m + 8, fg);
@@ -359,11 +546,11 @@ void drawControls() {
 void drawHeader() {
   int w = tft.width();
   int modeX = vertical ? 6 : 84, volX = vertical ? w - 50 : 198, line = vertical ? 27 : 5;
-  tft.fillRect(0, 0, w, listTop(), C_BG);
+  backdrop(0, 0, w, listTop());
 
   uint16_t pill = playing < 0 ? C_MUTED : paused ? C_PEACH : C_MINT;
-  tft.fillRoundRect(6, 3, 68, 20, 10, pill);
-  tft.setTextColor(C_BG, pill);
+  panel(6, 3, 68, 20, 10, pill);
+  tft.setTextColor(C_BG);
   tft.drawCentreString(playing < 0 ? "stopped" : paused ? "paused" : "playing", 40, 5, 2);
 
   String m = mode == TRACKS ? (inAlbums ? "albums" : "tracks") : mode == CONTROLS ? "buttons" : mode == VOLUME ? "volume" : mode == BRIGHTNESS ? "brightness"
@@ -372,10 +559,10 @@ void drawHeader() {
            : mode == ROTATE ? (vertical ? "vertical" : "horizontal") : "sleep";
   // Pad with spaces so a shorter label always paints over a longer one
   while (tft.textWidth(m, 2) < 108) m += ' ';
-  tft.setTextColor(C_LAVENDER, C_BG);
+  tft.setTextColor(C_LAVENDER);
   tft.drawString(m, modeX, line, 2);
 
-  tft.setTextColor(C_MUTED, C_BG);
+  tft.setTextColor(C_MUTED);
   tft.drawString("vol " + String(volume) + "   ", volX, line, 2);
 
   // battery icon and percentage
@@ -398,8 +585,8 @@ void drawProgress() {
   snprintf(total, sizeof(total), "%u:%02u", (unsigned)(len / 60), (unsigned)(len % 60));
 
   // elapsed time, bar, total time on one line
-  tft.fillRect(0, y, W, 18, C_BG);
-  tft.setTextColor(C_MUTED, C_BG);
+  backdrop(0, y, W, 18);
+  tft.setTextColor(C_MUTED);
   tft.drawString(now, 8, y + 1, 2);
   tft.drawRightString(total, W - 8, y + 1, 2);
   tft.fillRoundRect(barX, y + 6, barW, 6, 3, C_CARD);
@@ -538,7 +725,7 @@ void changeTheme(int step) {
   theme = ((theme + step) % THEME_COUNT + THEME_COUNT) % THEME_COUNT;
   prefs.putInt("theme", theme);
   applyTheme();
-  tft.fillScreen(C_BG);
+  clearScreen();
   drawHeader();
   drawList();
   drawProgress();
@@ -549,7 +736,7 @@ void setVertical(bool on) {
   vertical = on;
   prefs.putBool("vert", vertical);
   tft.setRotation(vertical ? ROT_VERTICAL : ROT_HORIZONTAL);
-  tft.fillScreen(C_BG);
+  clearScreen();
   drawHeader();
   drawList();
   drawProgress();
@@ -667,7 +854,7 @@ void setup() {
   audio.setPinout(PIN_BCLK, PIN_LRCLK, PIN_DOUT);
   audio.setVolume(volume);   // 0..21
 
-  tft.fillScreen(C_BG);
+  clearScreen();
   drawHeader();
   drawList();
   drawProgress();
