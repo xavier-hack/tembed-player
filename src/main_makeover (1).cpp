@@ -251,6 +251,12 @@ void sparkle(int x, int y, int r, uint16_t c) {
   tft.fillRect(x - 1, y - 1, 3, 3, c);
 }
 
+// A pointed piece of ice hanging down from (x, y); a negative length points up
+void icicle(int x, int y, int half, int len) {
+  tft.fillTriangle(x - half, y, x + half, y, x, y + len, rgb(150,205,240));
+  tft.drawLine(x - half / 3, y, x, y + len * 2 / 3, TFT_WHITE);
+}
+
 // Paints the theme's background inside one rectangle of the screen
 void backdrop(int x, int y, int w, int h) {
   int W = tft.width(), H = tft.height();
@@ -292,6 +298,16 @@ void backdrop(int x, int y, int w, int h) {
         uint16_t c = scene == SC_SNOW ? TFT_WHITE : soft;
         if (i % 4 == 0) sparkle(sx, sy, 4, c); else tft.fillCircle(sx, sy, 1 + i % 2, c);
       }
+      if (scene == SC_SNOW) {
+        const int len[] = {30, 18, 24, 12, 16, 8};
+        for (int i = 0; i < 6; i++) {
+          int x = 4 + i * 9;
+          icicle(x, 0, 5, len[i]);
+          icicle(W - 1 - x, 0, 5, len[i]);
+          icicle(x, H - 1, 5, -len[i] / 2);
+          icicle(W - 1 - x, H - 1, 5, -len[i] / 2);
+        }
+      }
       break;
     case SC_SUNSET_GRID: {
       int horizon = H * 2 / 3;
@@ -317,8 +333,11 @@ void backdrop(int x, int y, int w, int h) {
       for (int i = 0; i < 16; i++) heart((i * 71 + 17) % W, (i * 97 + 35) % H, 4 + i % 4, faint);
       break;
     case SC_SLANTS:
-      for (int k = -H; k < W; k += 28)
-        for (int t = 0; t < 9; t++) tft.drawLine(k + t, H, k + t + H, 0, mix(50, TFT_WHITE, C_BG));
+      for (int k = -H; k < W; k += 28) {
+        uint16_t stripe = mix(50, TFT_WHITE, C_BG);
+        tft.fillTriangle(k, H, k + 9, H, k + H, 0, stripe);
+        tft.fillTriangle(k + 9, H, k + H + 9, 0, k + H, 0, stripe);
+      }
       break;
     case SC_SCANLINES:
       for (int line = 0; line < H; line += 3) tft.drawFastHLine(0, line, W, mix(30, C_TEXT, C_BG));
@@ -527,6 +546,11 @@ void drawControls() {
     } else {
       panel(cx - w / 2, m - 15, w, 30, 15, pill);
     }
+    if (look().scene == SC_SNOW) {
+      tft.fillRoundRect(cx - w / 2 + 6, m - 16, w - 12, 4, 2, TFT_WHITE);
+      for (int x = cx - w / 2 + 11, i = 0; x < cx + w / 2 - 8; x += 9, i++)
+        icicle(x, m - 13, 3, i % 2 ? 5 : 10);
+    }
 
     if (b == BACK) {             // double arrow
       tft.fillTriangle(cx - 11, m, cx, m - 8, cx, m + 8, fg);
@@ -725,6 +749,8 @@ void changeTheme(int step) {
   theme = ((theme + step) % THEME_COUNT + THEME_COUNT) % THEME_COUNT;
   prefs.putInt("theme", theme);
   applyTheme();
+  tft.resetViewport();
+  tft.fillScreen(TFT_BLACK);   // wipe everything left from the old theme
   clearScreen();
   drawHeader();
   drawList();
@@ -735,11 +761,18 @@ void setVertical(bool on) {
   if (on == vertical) return;
   vertical = on;
   prefs.putBool("vert", vertical);
+
+  setBacklight(false);           // dark while everything is redrawn
+  tft.resetViewport();
+  tft.fillScreen(TFT_BLACK);
   tft.setRotation(vertical ? ROT_VERTICAL : ROT_HORIZONTAL);
+  tft.fillScreen(TFT_BLACK);
   clearScreen();
   drawHeader();
   drawList();
   drawProgress();
+  delay(150);
+  setBacklight(true);
 }
 
 // ---------- playback ----------
