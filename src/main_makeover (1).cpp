@@ -98,7 +98,7 @@ const Theme THEMES[] = {
   {"cherry", rgb(38,4,12), rgb(78,14,28), rgb(255,230,232), rgb(196,134,142),
                rgb(255,70,96), rgb(255,176,190), rgb(255,190,80), 63000, 400, 255, SC_POLKA, BTN_GLOSSY, MK_HEART},
   {"ice", rgb(232,244,250), rgb(208,228,240), rgb(22,40,60), rgb(82,108,130),
-               rgb(30,110,170), rgb(0,122,110), rgb(176,78,40), 33000, 1500, 120, SC_SNOW, BTN_OUTLINE, MK_DIAMOND},
+               rgb(30,110,170), rgb(0,122,110), rgb(176,78,40), 33000, 1500, 120, SC_SNOW, BTN_GLOSSY, MK_DIAMOND},
   {"coffee", rgb(36,24,18), rgb(62,44,32), rgb(244,230,210), rgb(174,150,128),
                rgb(214,164,112), rgb(176,196,140), rgb(230,128,90), 4500, 450, 210, SC_POLKA, BTN_PILL, MK_NOTE},
   {"galaxy", rgb(8,6,24), rgb(28,22,62), rgb(236,232,255), rgb(140,134,184),
@@ -137,7 +137,10 @@ int albumCursor = 0;
 int viewFirst = 0, viewCount = 0;     // album being browsed
 int queueFirst = 0, queueCount = 0;   // album being played
 bool paused = false;
-enum Mode { TRACKS, CONTROLS, VOLUME, BRIGHTNESS, LEDS, THEME, ROTATE, POWER, MODE_COUNT };   // what the dial does
+enum Mode { TRACKS, CONTROLS, VOLUME, SETTINGS, MODE_COUNT };   // what the dial does
+enum Setting { SET_THEME, SET_BRIGHTNESS, SET_LIGHTS, SET_LAYOUT, SET_SLEEP, SET_DONE, SET_COUNT };
+int settingRow = 0;
+bool editing = false;       // the dial is changing the highlighted setting
 enum Control { BACK, PLAY_PAUSE, FORWARD };
 int control = PLAY_PAUSE;   // highlighted on-screen button
 int mode = TRACKS;
@@ -146,7 +149,6 @@ uint32_t lastInput = 0;
 int battery = -1;
 int brightness = 10;        // screen backlight, 1..10
 bool vertical = false;      // screen held upright
-bool sliderShown = false;   // brightness slider, only while adjusting
 volatile uint32_t levelSum = 0, levelCount = 0;   // for the average since the last LED update
 
 // Called by the audio library for every sample pair
@@ -251,10 +253,63 @@ void sparkle(int x, int y, int r, uint16_t c) {
   tft.fillRect(x - 1, y - 1, 3, 3, c);
 }
 
-// A pointed piece of ice hanging down from (x, y); a negative length points up
+// A knobbly icicle hanging from (x, y), with a frozen drop on the tip
 void icicle(int x, int y, int half, int len) {
-  tft.fillTriangle(x - half, y, x + half, y, x, y + len, rgb(150,205,240));
-  tft.drawLine(x - half / 3, y, x, y + len * 2 / 3, TFT_WHITE);
+  uint16_t edge = rgb(96,164,214), body = rgb(176,222,248);
+  int knot = y + len / 2;
+  tft.fillTriangle(x - half - 1, y, x + half + 1, y, x + 1, y + len + 1, edge);
+  tft.fillTriangle(x - half, y, x + half, y, x + 1, y + len - 1, body);
+  tft.fillCircle(x + 1, knot, half / 2 + 1, body);                        // lumpy middle
+  tft.drawLine(x - half / 2, y + 2, x, knot, TFT_WHITE);                  // glint
+  if (len > 12) {
+    tft.fillCircle(x + 1, y + len + 2, 2, edge);                          // drip
+    tft.drawPixel(x, y + len + 1, TFT_WHITE);
+  }
+}
+
+// A heap of snow made of overlapping puffs
+void snowPuffs(int x, int y, int count, int step, int r) {
+  for (int i = 0; i < count; i++) tft.fillCircle(x + i * step, y + 2, r - (i % 3), rgb(150,194,226));
+  for (int i = 0; i < count; i++) tft.fillCircle(x + i * step, y, r - (i % 3), TFT_WHITE);
+}
+
+void snowflake(int x, int y, int r, uint16_t c) {
+  int d = r * 7 / 10;
+  tft.drawFastHLine(x - r, y, 2 * r + 1, c);
+  tft.drawLine(x - d / 2 - 1, y - d, x + d / 2 + 1, y + d, c);
+  tft.drawLine(x - d / 2 - 1, y + d, x + d / 2 + 1, y - d, c);
+  tft.drawCircle(x, y, r / 3, c);
+}
+
+void snowman(int x, int y) {   // y is where he stands
+  uint16_t edge = rgb(110,160,200);
+  tft.fillCircle(x, y - 8, 10, TFT_WHITE);   tft.drawCircle(x, y - 8, 10, edge);
+  tft.fillCircle(x, y - 22, 7, TFT_WHITE);   tft.drawCircle(x, y - 22, 7, edge);
+  tft.fillRect(x - 7, y - 17, 15, 3, rgb(214,60,70));    // scarf
+  tft.fillRect(x + 3, y - 15, 3, 8, rgb(214,60,70));
+  tft.fillRect(x - 6, y - 30, 13, 2, rgb(30,50,80));     // hat
+  tft.fillRect(x - 4, y - 36, 9, 6, rgb(30,50,80));
+  tft.fillCircle(x - 3, y - 23, 1, rgb(20,30,50));       // eyes
+  tft.fillCircle(x + 3, y - 23, 1, rgb(20,30,50));
+  tft.fillTriangle(x, y - 22, x, y - 19, x + 8, y - 20, rgb(240,140,40));   // carrot
+}
+
+// Frosty corners: snow ledges with icicles on top, drifts and a snowman below
+void winterScene(int W, int H) {
+  for (int i = 0; i < 28; i++) {
+    int x = (i * 73 + 29) % W, y = (i * 47 + 11) % H;
+    if (i % 4 == 0) snowflake(x, y, 5, rgb(130,184,224)); else tft.fillCircle(x, y, 1 + i % 2, TFT_WHITE);
+  }
+  const int at[] = {4, 13, 24, 33, 43, 52}, len[] = {26, 14, 34, 11, 19, 8}, half[] = {5, 3, 5, 3, 4, 2};
+  for (int i = 0; i < 6; i++) {
+    icicle(at[i], 1, half[i], len[i]);
+    icicle(W - 2 - at[i], 1, half[(i + 2) % 6], len[(i + 2) % 6]);
+  }
+  snowPuffs(0, 0, 7, 9, 6);
+  snowPuffs(W - 55, 0, 7, 9, 6);
+  snowPuffs(0, H - 3, 5, 10, 11);
+  snowPuffs(W - 40, H - 3, 5, 10, 11);
+  snowman(W - 17, H - 8);
 }
 
 // Paints the theme's background inside one rectangle of the screen
@@ -291,22 +346,13 @@ void backdrop(int x, int y, int w, int h) {
       for (int line = 0; line < H; line += 3)
         tft.drawFastHLine(0, line, W, mix(line % 9 ? 60 : 140, TFT_WHITE, C_BG));
       break;
-    case SC_SPARKLES:
     case SC_SNOW:
+      winterScene(W, H);
+      break;
+    case SC_SPARKLES:
       for (int i = 0; i < 30; i++) {
         int sx = (i * 73 + 29) % W, sy = (i * 47 + 11) % H;
-        uint16_t c = scene == SC_SNOW ? TFT_WHITE : soft;
-        if (i % 4 == 0) sparkle(sx, sy, 4, c); else tft.fillCircle(sx, sy, 1 + i % 2, c);
-      }
-      if (scene == SC_SNOW) {
-        const int len[] = {30, 18, 24, 12, 16, 8};
-        for (int i = 0; i < 6; i++) {
-          int x = 4 + i * 9;
-          icicle(x, 0, 5, len[i]);
-          icicle(W - 1 - x, 0, 5, len[i]);
-          icicle(x, H - 1, 5, -len[i] / 2);
-          icicle(W - 1 - x, H - 1, 5, -len[i] / 2);
-        }
+        if (i % 4 == 0) sparkle(sx, sy, 4, soft); else tft.fillCircle(sx, sy, 1 + i % 2, soft);
       }
       break;
     case SC_SUNSET_GRID: {
@@ -373,6 +419,21 @@ void bubble(int x, int y, int r, uint16_t c) {
   tft.fillCircle(x, y - r / 3, r * 3 / 5, mix(70, TFT_WHITE, c));
   tft.drawCircle(x, y, r, mix(170, TFT_WHITE, c));
   tft.fillCircle(x - r * 2 / 5, y - r / 2, r / 5, TFT_WHITE);
+}
+
+// A glassy block of ice with a cap of snow
+void iceButton(int cx, int m, int w, bool sel) {
+  int x = cx - w / 2;
+  uint16_t base = sel ? C_LAVENDER : rgb(132,196,236);
+  tft.fillRoundRect(x, m - 15, w, 30, 11, base);
+  tft.fillRoundRect(x + 3, m - 13, w - 6, 12, 6, mix(120, TFT_WHITE, base));        // shine
+  tft.drawFastHLine(x + 9, m + 11, w - 18, mix(150, TFT_WHITE, base));              // reflection
+  tft.drawLine(x + w - 13, m - 3, x + w - 8, m - 9, TFT_WHITE);                     // glints
+  tft.drawLine(x + w - 9, m - 2, x + w - 6, m - 6, TFT_WHITE);
+  tft.drawRoundRect(x, m - 15, w, 30, 11, TFT_WHITE);
+  icicle(x + 8, m - 12, 2, 11);
+  icicle(x + 15, m - 13, 2, 6);
+  snowPuffs(x + 6, m - 15, 4, 6, 4);
 }
 
 // Shows which song or album is playing
@@ -488,7 +549,32 @@ void drawAlbums() {
   }
 }
 
+void drawSettings() {
+  const char *names[] = {"Theme", "Brightness", "Lights", "Layout", "Sleep", "< done"};
+  int w = tft.width();
+  for (int r = 0; r < SET_COUNT; r++) {
+    int y = listTop() + r * ROW_H;
+    bool sel = r == settingRow;
+    backdrop(0, y, w, ROW_H);
+    if (sel) {
+      panel(6, y, w - 12, 21, 5, C_CARD);
+      playingMark(17, y + 10, C_MINT);
+    }
+    tft.setTextColor(sel ? C_TEXT : C_MUTED);
+    tft.drawString(names[r], 26, y + 3, 2);
+
+    String v = r == SET_THEME ? String(THEMES[theme].name)
+             : r == SET_BRIGHTNESS ? String(brightness * 10) + "%"
+             : r == SET_LIGHTS ? String(ledsOn ? "on" : "off")
+             : r == SET_LAYOUT ? String(vertical ? "tall" : "wide") : String("");
+    if (sel && editing) v = String("< ") + v + " >";
+    tft.setTextColor(sel && editing ? C_LAVENDER : sel ? C_TEXT : C_MUTED);
+    tft.drawRightString(v, w - 16, y + 3, 2);
+  }
+}
+
 void drawList() {
+  if (mode == SETTINGS) { drawSettings(); return; }
   if (inAlbums) { drawAlbums(); return; }
   int cur = cursorPos - viewFirst + 1;   // row 0 is "back"
   int n = rows(), w = tft.width();
@@ -511,23 +597,9 @@ void drawList() {
   }
 }
 
-// Sits where the buttons are while the brightness is being changed
-void drawSlider() {
-  int w = tft.width(), h = tft.height();
-  int track = w - 98;
-  backdrop(0, h - 33, w, 33);
-  tft.fillRoundRect(6, h - 31, w - 12, 30, 15, C_CARD);
-  int x = 24 + (brightness - 1) * track / 9;   // knob position
-  tft.fillRoundRect(24, h - 19, track, 6, 3, C_BG);
-  tft.fillRoundRect(24, h - 19, x - 24 + 3, 6, 3, C_LAVENDER);
-  tft.fillCircle(x, h - 16, 9, C_TEXT);
-  tft.setTextColor(C_TEXT, C_CARD);
-  tft.drawRightString(String(brightness * 10) + "%", w - 20, h - 24, 2);
-}
-
 // Back, play/pause and forward pills. The one the dial has chosen is filled with the accent colour.
 void drawControls() {
-  if (sliderShown) { drawSlider(); return; }
+  if (mode == SETTINGS) return;   // the settings list uses this space
   const int m = tft.height() - 16;   // vertical middle of the row
   backdrop(0, tft.height() - 33, tft.width(), 33);
   for (int b = BACK; b <= FORWARD; b++) {
@@ -540,16 +612,14 @@ void drawControls() {
       pill = sel ? C_TEXT : RAINBOW[b == BACK ? 0 : b == PLAY_PAUSE ? 3 : 4];
       fg = C_BG;
     }
-    if (look().button == BTN_BUBBLE) {
+    if (look().scene == SC_SNOW) {
+      iceButton(cx, m, w, sel);
+      fg = sel ? TFT_WHITE : C_TEXT;
+    } else if (look().button == BTN_BUBBLE) {
       bubble(cx, m, b == PLAY_PAUSE ? 16 : 15, sel ? C_LAVENDER : mix(110, C_LAVENDER, C_CARD));
       if (!sel) fg = C_TEXT;
     } else {
       panel(cx - w / 2, m - 15, w, 30, 15, pill);
-    }
-    if (look().scene == SC_SNOW) {
-      tft.fillRoundRect(cx - w / 2 + 6, m - 16, w - 12, 4, 2, TFT_WHITE);
-      for (int x = cx - w / 2 + 11, i = 0; x < cx + w / 2 - 8; x += 9, i++)
-        icicle(x, m - 13, 3, i % 2 ? 5 : 10);
     }
 
     if (b == BACK) {             // double arrow
@@ -577,10 +647,8 @@ void drawHeader() {
   tft.setTextColor(C_BG);
   tft.drawCentreString(playing < 0 ? "stopped" : paused ? "paused" : "playing", 40, 5, 2);
 
-  String m = mode == TRACKS ? (inAlbums ? "albums" : "tracks") : mode == CONTROLS ? "buttons" : mode == VOLUME ? "volume" : mode == BRIGHTNESS ? "brightness"
-           : mode == LEDS ? (ledsOn ? "lights on" : "lights off")
-           : mode == THEME ? THEMES[theme].name
-           : mode == ROTATE ? (vertical ? "vertical" : "horizontal") : "sleep";
+  String m = mode == TRACKS ? (inAlbums ? "albums" : "tracks") : mode == CONTROLS ? "buttons"
+           : mode == VOLUME ? "volume" : "settings";
   // Pad with spaces so a shorter label always paints over a longer one
   while (tft.textWidth(m, 2) < 108) m += ' ';
   tft.setTextColor(C_LAVENDER);
@@ -599,6 +667,7 @@ void drawHeader() {
 }
 
 void drawProgress() {
+  if (mode == SETTINGS) return;
   uint32_t cur = playing < 0 ? 0 : audio.getAudioCurrentTime();
   uint32_t len = playing < 0 ? 0 : audio.getAudioFileDuration();
   int W = tft.width(), y = tft.height() - 52;
@@ -775,6 +844,51 @@ void setVertical(bool on) {
   setBacklight(true);
 }
 
+// ---------- settings ----------
+void setMode(int next) {
+  bool wasSettings = mode == SETTINGS;
+  mode = next;
+  editing = false;
+  if (mode == SETTINGS) settingRow = 0;
+  if (wasSettings || mode == SETTINGS) {
+    clearScreen();
+    drawHeader();
+    drawList();
+    drawProgress();
+  } else {
+    drawHeader();
+  }
+}
+
+void changeSetting(int c) {
+  if (settingRow == SET_THEME) {
+    changeTheme(c);
+    return;
+  }
+  if (settingRow == SET_BRIGHTNESS) {
+    brightness = constrain(brightness + c, 1, 10);
+    prefs.putInt("bright", brightness);
+    setBacklight(true);
+  }
+  drawSettings();
+}
+
+void clickSetting() {
+  if (settingRow == SET_THEME || settingRow == SET_BRIGHTNESS) {
+    editing = !editing;
+    drawSettings();
+  } else if (settingRow == SET_LIGHTS) {
+    ledsOn = !ledsOn;
+    drawSettings();
+  } else if (settingRow == SET_LAYOUT) {
+    setVertical(!vertical);
+  } else if (settingRow == SET_SLEEP) {
+    powerOff();
+  } else {
+    setMode(TRACKS);
+  }
+}
+
 // ---------- playback ----------
 // Tries each file once, so unreadable files are skipped without looping forever
 // i is a song number; playback stays inside the album being played
@@ -902,8 +1016,6 @@ void loop() {
 
   int c = dialClicks();
   if (c && !wake()) {
-    // Turning the dial backs out of sleep mode, then scrolls tracks as usual
-    if (mode == POWER) { mode = TRACKS; drawHeader(); }
     if (mode == TRACKS) {
       if (inAlbums) {
         int n = albums.size();
@@ -921,30 +1033,18 @@ void loop() {
       volume = constrain(volume + c, 0, 21);
       audio.setVolume(volume);
       drawHeader();
-    } else if (mode == BRIGHTNESS) {
-      brightness = constrain(brightness + c, 1, 10);
-      prefs.putInt("bright", brightness);
-      setBacklight(true);
-      sliderShown = true;
-      drawSlider();
-    } else if (mode == LEDS) {
-      ledsOn = c > 0;   // right = on, left = off
-      drawHeader();
-    } else if (mode == THEME) {
-      changeTheme(c);
-    } else if (mode == ROTATE) {
-      setVertical(c > 0);   // right = vertical, left = horizontal
+    } else if (editing) {
+      changeSetting(c);
+    } else {
+      settingRow = ((settingRow + c) % SET_COUNT + SET_COUNT) % SET_COUNT;
+      drawSettings();
     }
   }
 
   int k = dialKey.poll();
   if (k && !wake()) {
     if (k == 2) { if (playing < 0) startHere(); else play(playing + 1); }
-    else if (mode == POWER) powerOff();
-    else if (sliderShown) { sliderShown = false; drawControls(); }   // click closes the slider
-    else if (mode == LEDS) { ledsOn = !ledsOn; drawHeader(); }
-    else if (mode == THEME) changeTheme(1);
-    else if (mode == ROTATE) setVertical(!vertical);
+    else if (mode == SETTINGS) clickSetting();
     else if (mode == CONTROLS && control == BACK) { if (playing < 0) startHere(); else play(playing - 1, -1); }
     else if (mode == CONTROLS && control == FORWARD) { if (playing < 0) startHere(); else play(playing + 1); }
     else if (mode == TRACKS && inAlbums) openAlbum();
@@ -955,7 +1055,7 @@ void loop() {
 
   int sk = sideKey.poll();
   if (sk && !wake()) {
-    if (sk == 1) { mode = (mode + 1) % MODE_COUNT; sliderShown = false; drawHeader(); }
+    if (sk == 1) setMode((mode + 1) % MODE_COUNT);
     else if (playing < 0) startHere();
     else play(playing - 1, -1);
   }
